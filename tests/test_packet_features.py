@@ -66,7 +66,10 @@ class Parsing(unittest.TestCase):
         self.assertIsNone(one(ether(ipv4(proto=1))).dst_port)
 
     def test_non_ip_is_ignored(self):
-        self.assertEqual(PcapParser().feed(pcap([(1, ether(bytes(28), 0x0806))])), [])
+        parser = PcapParser()
+        frames = [(1, ether(bytes(28), 0x0806)), (2, ether(ipv4()))]
+        self.assertEqual(len(parser.feed(pcap(frames))), 1)
+        self.assertEqual((parser.ip_packets, parser.not_ip), (1, 1))
 
     def test_vlan_tag(self):
         self.assertEqual(one(ether(b"\x00\x05\x08\x00" + ipv4(port=22), 0x8100)).dst_port, 22)

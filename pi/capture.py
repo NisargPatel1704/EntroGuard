@@ -37,11 +37,11 @@ def tcpdump_command(interface):
     return command if os.geteuid() == 0 else ["sudo"] + command
 
 
-def live_windows(interface):
+def live_windows(interface, parser):
     """Yield finished windows from a network port until capture stops."""
     process = subprocess.Popen(tcpdump_command(interface), stdout=subprocess.PIPE)
     try:
-        parser, windower = PcapParser(), None
+        windower = None
         stream = process.stdout.fileno()
         while True:
             ready, _, _ = select.select([stream], [], [], 0.5)
@@ -72,9 +72,9 @@ def live_windows(interface):
         raise SystemExit("tcpdump stopped with an error (see its message above)")
 
 
-def file_windows(path):
+def file_windows(path, parser):
     """Yield finished windows from a saved pcap file."""
-    parser, windower = PcapParser(), Windower()
+    windower = Windower()
     with open(path, "rb") as f:
         while data := f.read(1 << 20):
             for packet in parser.feed(data):
@@ -107,17 +107,20 @@ def main():
     args.add_argument("--send", action="store_true", help="pass features to pi_receiver.py")
     args = args.parse_args()
 
-    windows = file_windows(args.read) if args.read else live_windows(args.interface)
+    parser = PcapParser()
+    windows = (file_windows(args.read, parser) if args.read
+               else live_windows(args.interface, parser))
     name = args.interface or os.path.basename(args.read)
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if args.send else None
     log, writer = open_log(args.output)
-    count = 0
+    count = saved = 0
     try:
         for count, window in enumerate(windows, 1):
             features = window.features()
             start = datetime.fromtimestamp(window.start, timezone.utc)
             writer.writerow([start.isoformat(), name] + [features[c] for c in FEATURE_COLS])
             log.flush()
+            saved += window.packets
             show(start.astimezone().strftime("%H:%M:%S"), features)
             if sock:
                 message = dict(features, window=count, device_ip=name)
@@ -129,7 +132,9 @@ def main():
     finally:
         windows.close()
         log.close()
-    print(f"{count} windows saved to {args.output}")
+    print(f"{count} windows ({saved} packets) saved to {args.output}")
+    print(f"Left out: {parser.ip_packets - saved} packets in unfinished windows, "
+          f"{parser.not_ip} that are not IP")
 
 
 if __name__ == "__main__":

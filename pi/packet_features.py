@@ -48,6 +48,8 @@ class PcapParser:
         self._record = None
         self._ts_scale = None
         self._link = None
+        self.ip_packets = 0
+        self.not_ip = 0  # ARP, Wi-Fi sign-in and other traffic without an IP header
 
     def feed(self, data):
         """Return a list of the IP packets completed by this piece of data."""
@@ -67,6 +69,9 @@ class PcapParser:
             packet = parse_frame(frame, self._link, sec + frac * self._ts_scale, original)
             if packet:
                 packets.append(packet)
+                self.ip_packets += 1
+            else:
+                self.not_ip += 1
             pos = end
         del self._buf[:pos]
         return packets
