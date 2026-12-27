@@ -27,14 +27,24 @@ from packet_features import FEATURE_COLS, PcapError, PcapParser, Windower
 
 SNAPLEN = 96          # bytes kept per packet: enough for the headers
 GRACE_SEC = 1.0       # wait for late packets before closing a window
+CAP_NET_RAW = 13      # Linux permission number for reading packets
 RECEIVER = ("127.0.0.1", 5005)
 CSV_COLS = ["window_start", "interface"] + FEATURE_COLS
+
+
+def can_capture():
+    """True if this process may capture packets without sudo."""
+    if os.geteuid() == 0:
+        return True
+    with open("/proc/self/status") as f:
+        ambient = next((line for line in f if line.startswith("CapAmb:")), "CapAmb: 0")
+    return bool(int(ambient.split()[1], 16) >> CAP_NET_RAW & 1)
 
 
 def tcpdump_command(interface):
     command = ["tcpdump", "-i", interface, "-n", "-s", str(SNAPLEN),
                "--immediate-mode", "-U", "-w", "-"]
-    return command if os.geteuid() == 0 else ["sudo"] + command
+    return command if can_capture() else ["sudo"] + command
 
 
 def live_windows(interface, parser):
