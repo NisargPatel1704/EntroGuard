@@ -4,7 +4,7 @@ EntroGuard SOC Dashboard v2
 Run on Raspberry Pi:
     streamlit run streamlit_dashboard_v2.py
 
-Then open on any device on the same hotspot:
+Then open on any device on the same network:
     http://<PI_IP>:8501
 """
 
@@ -56,8 +56,7 @@ hybrid_threshold = st.sidebar.slider("Hybrid Score Threshold", 0.1, 1.0, 0.40)
 syn_threshold    = st.sidebar.slider("SYN Ratio Threshold",    0.1, 1.0, 0.70)
 packet_threshold = st.sidebar.slider("Packet Rate Threshold",   10, 500, 100)
 st.sidebar.markdown("---")
-st.sidebar.markdown("📱 **Hotspot Mode** — 2.4GHz")
-st.sidebar.markdown("All devices on same mobile hotspot")
+st.sidebar.markdown("Source: packets captured on this Pi")
 
 # ─────────────────────────────────────────────
 # LOAD DATA
@@ -89,7 +88,7 @@ def load_data():
 df = load_data()
 
 if df.empty:
-    st.warning("⏳ No data yet. Make sure pi_receiver.py is running and ESP32 is connected to hotspot.")
+    st.warning("⏳ No data yet. Start pi_receiver.py, then capture.py with --send.")
     st.stop()
 
 latest          = df.iloc[-1]

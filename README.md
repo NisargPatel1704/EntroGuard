@@ -1,20 +1,23 @@
 # 🛡 EntroGuard — Entropy-Based Hybrid Intrusion Detection System
 
-> A real-time network anomaly detection system built on **ESP32 + Raspberry Pi 4**,
+> A real-time network anomaly detection system built on a **Raspberry Pi 4**,
 > using a hybrid of **Shannon Entropy Analysis** and **XGBoost Machine Learning**.
 
 ![Python](https://img.shields.io/badge/Python-3.9+-blue)
-![Arduino](https://img.shields.io/badge/Arduino-ESP32-red)
 ![XGBoost](https://img.shields.io/badge/Model-XGBoost-green)
 ![Streamlit](https://img.shields.io/badge/Dashboard-Streamlit-orange)
 ![License](https://img.shields.io/badge/License-MIT-yellow)
 
 ---
 
+> **Status:** the Pi now captures real packets. The detection model is still trained on
+> synthetic data, so its alerts and scores are not meaningful until it is retrained on
+> real recordings.
+
 ## 📋 Project Overview
 
 EntroGuard is a lightweight Edge AI Intrusion Detection System (IDS) designed for
-resource-constrained environments. It detects network anomalies such as:
+resource-constrained environments. It is designed to detect:
 
 - 🔴 DoS / DDoS Attacks
 - 🔴 Port Scanning
@@ -26,24 +29,25 @@ resource-constrained environments. It detects network anomalies such as:
 ## 🏗 System Architecture
 
 ```
-Mobile Hotspot (2.4GHz)
-        │
-        ├─── ESP32 (Arduino C++)
-        │       • Captures own network traffic
-        │       • Extracts packet features
-        │       • Sends via UDP every 5 seconds
-        │
-        └─── Raspberry Pi 4
-                • Receives UDP from ESP32
-                • Runs Hybrid Detection Engine
-                  (XGBoost + Entropy Analysis)
-                • Logs results to CSV
-                • Serves Streamlit Dashboard
+Network port on the Raspberry Pi 4
+        │  real packets (tcpdump, headers only)
+        ▼
+capture.py             • Calculates 10 features every 5 seconds
+        │              • Saves them to features_log.csv
+        │  UDP inside the Pi, with --send
+        ▼
+pi_receiver.py         • XGBoost + entropy scoring
+        │              • Logs results to metrics_log.csv
+        ▼
+Streamlit dashboard
 
 Laptop
   • Trains XGBoost model
   • Deploys model to Pi via SCP
 ```
+
+The Pi sees the traffic sent to and from itself. Watching other devices needs a switch
+with port mirroring.
 
 ---
 
@@ -51,11 +55,10 @@ Laptop
 
 ```
 EntroGuard/
-├── esp32/
-│   └── esp32_forwarder.ino       # ESP32 Arduino code
-│
 ├── pi/
-│   └── pi_receiver.py            # Pi UDP receiver + detection engine
+│   ├── capture.py                # Live packet capture
+│   ├── packet_features.py        # Packets to features (live and saved files)
+│   └── pi_receiver.py            # Detection engine
 │
 ├── dashboard/
 │   └── streamlit_dashboard_v2.py # Streamlit SOC dashboard
@@ -63,6 +66,7 @@ EntroGuard/
 ├── model/
 │   └── train_model.py            # XGBoost training script (run on laptop)
 │
+├── tests/                        # Tests for packet reading and features
 ├── deploy.sh                     # One-click deploy to Pi
 ├── requirements.txt              # Python dependencies
 └── README.md
@@ -74,37 +78,27 @@ EntroGuard/
 
 | Component | Details |
 |---|---|
-| ESP32 | Any ESP32 Dev Board (supports 2.4GHz WiFi only) |
 | Raspberry Pi 4 | 2GB RAM or higher recommended |
-| Mobile Hotspot | **Must be set to 2.4GHz** (see setup below) |
 | Laptop | For model training and deployment |
-
----
-
-## 📱 Mobile Hotspot Setup (Important!)
-
-ESP32 only supports **2.4GHz WiFi**. Configure your hotspot:
-
-**iPhone:**
-> Settings → Personal Hotspot → Enable **"Maximize Compatibility"**
-
-**Android:**
-> Settings → Hotspot → AP Band → Select **2.4GHz**
-
-All three devices (ESP32, Pi, Laptop) must connect to the **same hotspot**.
 
 ---
 
 ## 🚀 Quick Start
 
-### Step 1 — Configure ESP32
-Open `esp32/esp32_forwarder.ino` and set:
-```cpp
-const char* WIFI_SSID     = "YOUR_HOTSPOT_NAME";
-const char* WIFI_PASSWORD = "YOUR_HOTSPOT_PASSWORD";
-const char* PI_IP         = "192.168.XXX.XXX"; // Pi's IP on hotspot
+### Step 1 — See real traffic on the Pi
+This step needs no Python packages.
+```bash
+sudo apt install tcpdump
+cd pi/
+python3 capture.py -i eth0     # or wlan0 if the Pi is on WiFi
 ```
-Install `ArduinoJson` via Arduino Library Manager, then flash to ESP32.
+A line appears every 5 seconds, and each one is also added to `features_log.csv`.
+Press Ctrl+C to stop; tcpdump then reports how many packets it dropped.
+
+To read a saved capture instead: `python3 capture.py -r saved.pcap`
+
+If the average packet size goes far above 1,500 bytes, the network port is joining packets
+together before capture. Turn that off with `sudo ethtool -K eth0 gro off gso off tso off`.
 
 ### Step 2 — Train Model (on Laptop)
 ```bash
@@ -115,7 +109,7 @@ python train_model.py
 
 ### Step 3 — Deploy to Pi
 ```bash
-# Edit deploy.sh and set PI_IP to your Pi's hotspot IP
+# Edit deploy.sh and set PI_IP to your Pi's IP
 nano deploy.sh
 
 bash deploy.sh
@@ -126,7 +120,10 @@ bash deploy.sh
 # Terminal 1 — Detection Engine
 python3 pi_receiver.py
 
-# Terminal 2 — Dashboard
+# Terminal 2 — Packet capture
+python3 capture.py -i eth0 --send
+
+# Terminal 3 — Dashboard
 streamlit run streamlit_dashboard_v2.py
 ```
 
@@ -139,11 +136,10 @@ http://<PI_IP>:8501
 
 ## 🔍 Finding Your Pi's IP
 
-After connecting Pi to your mobile hotspot:
+Run this on the Pi:
 ```bash
 hostname -I
 ```
-Or check your phone's hotspot connected devices list.
 
 ---
 
@@ -160,7 +156,7 @@ If Hybrid Score ≥ 0.40 → ANOMALY DETECTED
 | Feature | Description |
 |---|---|
 | `packet_rate` | Packets per second |
-| `syn_ratio` | Ratio of SYN packets |
+| `syn_ratio` | Share of packets that open a TCP connection (SYN without ACK) |
 | `ack_ratio` | Ratio of ACK packets |
 | `rst_ratio` | Ratio of RST packets |
 | `src_ip_entropy` | Shannon entropy of source IPs |
@@ -181,6 +177,8 @@ If Hybrid Score ≥ 0.40 → ANOMALY DETECTED
 
 ## 📊 Model Performance
 
+These figures come from synthetic data, not real traffic.
+
 | Metric | Isolation Forest (old) | XGBoost + SMOTE (new) |
 |---|---|---|
 | Accuracy | 0.930 | ~0.95+ |
@@ -195,11 +193,11 @@ If Hybrid Score ≥ 0.40 → ANOMALY DETECTED
 
 | Layer | Technology |
 |---|---|
-| Edge Device | ESP32 + Arduino IDE (C++) |
+| Capture | tcpdump + Python standard library |
 | Edge Computing | Raspberry Pi 4 + Python 3 |
 | ML Model | XGBoost + SMOTE (imbalanced-learn) |
 | Dashboard | Streamlit + Plotly |
-| Communication | UDP over WiFi (2.4GHz mobile hotspot) |
+| Communication | UDP inside the Pi |
 | Dataset | Synthetic (CIC-IDS 2017 distribution) |
 
 ---

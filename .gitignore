@@ -3,10 +3,15 @@
 *.joblib
 
 # Logs (generated at runtime)
+features_log.csv
 metrics_log.csv
 anomaly_log.csv
 entroguard_report.pdf
 training_results.png
+
+# Packet captures: never commit real traffic
+*.pcap
+*.pcapng
 
 # Python
 __pycache__/
@@ -17,12 +22,6 @@ build/
 .env
 venv/
 .venv/
-
-# Arduino
-*.elf
-*.hex
-*.bin
-build/
 
 # OS
 .DS_Store

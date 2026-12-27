@@ -1,14 +1,15 @@
 """
-EntroGuard — Raspberry Pi UDP Receiver
+EntroGuard — Detection Engine
 ========================================
-Listens for feature vectors from ESP32 over UDP,
+Receives feature vectors from capture.py on the same Pi,
 runs hybrid XGBoost + entropy detection,
 logs results to CSV for the Streamlit dashboard.
 
 Run on Pi AFTER deploying with deploy.sh:
     python3 pi_receiver.py
 
-NOTE: Pi and ESP32 must be on the same mobile hotspot!
+Then start the capture in a second terminal:
+    python3 capture.py -i eth0 --send
 """
 
 import socket
@@ -26,8 +27,8 @@ from datetime import datetime
 # CONFIG
 # ─────────────────────────────────────────────
 
-UDP_IP             = "0.0.0.0"        # listen on all interfaces
-UDP_PORT           = 5005             # must match ESP32 PI_PORT
+UDP_IP             = "127.0.0.1"      # only this Pi can send features
+UDP_PORT           = 5005             # must match RECEIVER in capture.py
 MODEL_PATH         = "xgb_model.pkl"
 SCALER_PATH        = "scaler.pkl"
 
@@ -50,7 +51,6 @@ FEATURE_COLS = [
 
 print("\n" + "=" * 55)
 print("  EntroGuard Pi Receiver — XGBoost Hybrid IDS")
-print("  Mobile Hotspot Edition")
 print("=" * 55)
 
 try:
@@ -76,7 +76,7 @@ sock.settimeout(30)
 print(f"\n📡 Listening on UDP port {UDP_PORT}...")
 print(f"   Threshold  : {DECISION_THRESHOLD}")
 print(f"   ML weight  : {ML_WEIGHT}  |  Entropy weight: {ENTROPY_WEIGHT}")
-print("\n  Waiting for ESP32 data (Ctrl+C to stop)...\n")
+print("\n  Waiting for capture.py (Ctrl+C to stop)...\n")
 
 # ─────────────────────────────────────────────
 # STATE
@@ -127,10 +127,10 @@ def log_result(features, anomaly, hybrid_score,
             csv.writer(f).writerow(row)
 
 # ─────────────────────────────────────────────
-# PROCESS INCOMING UDP PACKET FROM ESP32
+# PROCESS ONE WINDOW FROM CAPTURE.PY
 # ─────────────────────────────────────────────
 
-def process_esp32_data(raw, sender_ip):
+def process_window(raw, sender_ip):
     global total_windows, total_anomalies
 
     # Parse JSON
@@ -160,7 +160,6 @@ def process_esp32_data(raw, sender_ip):
 
     device_ip  = data.get("device_ip", sender_ip)
     window_num = data.get("window",    0)
-    rssi       = data.get("rssi",      0)
 
     # Scale + predict
     feat_df     = pd.DataFrame([fv], columns=FEATURE_COLS)
@@ -182,7 +181,7 @@ def process_esp32_data(raw, sender_ip):
 
     # Console output
     print(f"\n{'='*55}")
-    print(f"  📡 ESP32 [{device_ip}]  Window #{window_num}  RSSI:{rssi}dBm")
+    print(f"  📡 [{device_ip}]  Window #{window_num}")
     print(f"  Pi → CPU:{cpu}%  RAM:{ram}%")
     print(f"{'─'*55}")
     print(f"  Packet Rate     : {fv[0]:.2f} pkt/s")
@@ -214,9 +213,9 @@ def process_esp32_data(raw, sender_ip):
 while running:
     try:
         data, addr = sock.recvfrom(1024)
-        process_esp32_data(data.decode("utf-8"), addr[0])
+        process_window(data.decode("utf-8"), addr[0])
     except socket.timeout:
-        print("⏳ No data in 30s — is ESP32 connected to hotspot?")
+        print("⏳ No data in 30s — is capture.py running with --send?")
     except Exception as e:
         if running:
             print(f"⚠ Error: {e}")
