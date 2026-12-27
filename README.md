@@ -57,6 +57,8 @@ with port mirroring.
 EntroGuard/
 ├── pi/
 │   ├── capture.py                # Live packet capture
+│   ├── entroguard-capture.service # Keeps the capture running
+│   ├── label.py                  # Records when a test run happened
 │   ├── packet_features.py        # Packets to features (live and saved files)
 │   └── pi_receiver.py            # Detection engine
 │
@@ -99,6 +101,24 @@ To read a saved capture instead: `python3 capture.py -r saved.pcap`
 
 If the average packet size goes far above 1,500 bytes, the network port is joining packets
 together before capture. Turn that off with `sudo ethtool -K eth0 gro off gso off tso off`.
+
+### Record a week of traffic
+This keeps the capture running in the background, also after a reboot. It saves only
+the 10 features, not packet contents. Run these on the Pi, in the `EntroGuard` folder:
+```bash
+sudo useradd --system --no-create-home entroguard
+sudo install -D -t /opt/entroguard pi/capture.py pi/packet_features.py
+sudo cp pi/entroguard-capture.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now entroguard-capture
+```
+Change `wlan0` in the service file first if the Pi uses a network cable.
+
+Check that new lines arrive: `tail -f /var/lib/entroguard/features_log.csv`
+Stop recording: `sudo systemctl disable --now entroguard-capture`
+
+If you run a security test on your own devices during the week, record its times on the Pi
+with `python3 pi/label.py port_scan`, so those windows are not learned as normal traffic.
 
 ### Step 2 — Train Model (on Laptop)
 ```bash

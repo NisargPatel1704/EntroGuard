@@ -4,6 +4,7 @@
 
 # Logs (generated at runtime)
 features_log.csv
+labels_log.csv
 metrics_log.csv
 anomaly_log.csv
 entroguard_report.pdf

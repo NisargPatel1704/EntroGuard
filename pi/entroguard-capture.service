@@ -1,0 +1,28 @@
+# Records traffic features on the Pi all day, and restarts after a reboot.
+# Setup steps are in the README under "Record a week of traffic".
+
+[Unit]
+Description=EntroGuard packet capture
+Wants=network-online.target time-sync.target
+After=network-online.target time-sync.target
+StartLimitIntervalSec=0
+
+[Service]
+User=entroguard
+# Change wlan0 to eth0 if the Pi uses a network cable.
+ExecStart=/usr/bin/python3 /opt/entroguard/capture.py -i wlan0 -o /var/lib/entroguard/features_log.csv
+StateDirectory=entroguard
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+Nice=10
+MemoryMax=300M
+StandardOutput=null
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
